@@ -33,6 +33,7 @@ CONTAINS
                setvel_1,setvel_2,setvel_3,setvel_4,setvel_5, imod,        &         
                is_CAMMGMP_used,                                           &
                dep_vel,num_vert_mix,                                      &
+               vsed_i0,vsed_i3,vsed_j0,vsed_j3,vsed_c0,vsed_c3,           &
                ids,ide, jds,jde, kds,kde,                                 &
                ims,ime, jms,jme, kms,kme,                                 &
                its,ite, jts,jte, kts,kte                                  )
@@ -53,7 +54,7 @@ CONTAINS
                                          sorgam_vbs_mixactivate, soa_vbs_mixactivate
   USE module_aer_drydep
   USE module_aerosols_soa_vbs, only: soa_vbs_depdriver
-  USE module_aerosols_soa_vbs_het, only: soa_vbs_het_depdriver
+  USE module_aerosols_soa_vbs_het, only: soa_vbs_het_depdriver, soa_vbs_het_settling_driver
 
   USE module_cam_mam_drydep, only:  cam_mam_drydep_driver
   
@@ -113,7 +114,8 @@ CONTAINS
    REAL,  DIMENSION( ims:ime , kms:kme , jms:jme )         ,    &
           INTENT(INOUT) ::                                      &
                h2oaj,h2oai,nu3,ac3,cor3,asulf,ahno3,anh3,cvaro1,cvaro2,    &
-               cvalk1,cvole1,cvapi1,cvapi2,cvlim1,cvlim2
+               cvalk1,cvole1,cvapi1,cvapi2,cvlim1,cvlim2,                  &
+               vsed_i0,vsed_i3,vsed_j0,vsed_j3,vsed_c0,vsed_c3
    INTEGER,DIMENSION( ims:ime , jms:jme )                  ,    &
           INTENT(IN   ) ::                                      &
                                                      ivgtyp
@@ -1485,6 +1487,21 @@ CONTAINS
        CALL wrf_debug(15,'no settling routine')
    END SELECT settling_select
    ENDIF
+
+   IF ( config_flags%aer_settle_opt > 0 .OR. config_flags%rn_settle_opt > 0 ) THEN
+      SELECT CASE ( config_flags%chem_opt )
+      CASE ( RACM_SOA_VBS_HET_KPP )
+         CALL wrf_debug(15,'call soa_vbs_het_settling_driver')
+         CALL soa_vbs_het_settling_driver( dtstep, config_flags,        &
+              t_phy, p_phy, alt, dz8w, chem, h2oai, h2oaj,              &
+              vsed_i0, vsed_i3, vsed_j0, vsed_j3, vsed_c0, vsed_c3,     &
+              ids,ide, jds,jde, kds,kde,                                &
+              ims,ime, jms,jme, kms,kme,                                &
+              its,ite, jts,jte, kts,kte                                 )
+      CASE DEFAULT
+         CALL wrf_debug(15,'aer_settle_opt > 0 not implemented for this chem_opt')
+      END SELECT
+   END IF
 
        CALL wrf_debug(15,'end of dry_dep_driver')
 

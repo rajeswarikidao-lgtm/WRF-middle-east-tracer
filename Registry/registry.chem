@@ -1509,6 +1509,12 @@ state    real  cvlim1          ikj     misc        1         -      r        "cv
 state    real  cvlim2          ikj     misc        1         -      r        "cvlim2"                "cond.vapor from biogenics"            "?"
 state    real  snu             ikj     misc        1         -      rh        "snu"                   "2nd moment Aitken mode"               "m2 m-3"
 state    real  sac             ikj     misc        1         -      rh        "sac"                   "2nd moment Aitken mode"               "m2 m-3"
+state    real  vsed_i0         ikj     misc        1         -      rh        "vsed_i0"               "Aitken mode number settling velocity"      "m s-1"
+state    real  vsed_i3         ikj     misc        1         -      rh        "vsed_i3"               "Aitken mode mass settling velocity"        "m s-1"
+state    real  vsed_j0         ikj     misc        1         -      rh        "vsed_j0"               "Accumulation mode number settling velocity" "m s-1"
+state    real  vsed_j3         ikj     misc        1         -      rh        "vsed_j3"               "Accumulation mode mass settling velocity"  "m s-1"
+state    real  vsed_c0         ikj     misc        1         -      rh        "vsed_c0"               "Coarse mode number settling velocity"      "m s-1"
+state    real  vsed_c3         ikj     misc        1         -      rh        "vsed_c3"               "Coarse mode mass settling velocity"        "m s-1"
 # non-transported radical species for RACM
 state    real  addt         ikj     misc        1         -      r        "addt"                "Radicals" "ppm"
 state    real  addx         ikj     misc        1         -      r        "addx"                "Radicals" "ppm"
@@ -3960,6 +3966,9 @@ rconfig   real        af_lambda_end       namelist,chem          max_domains    
 
 rconfig   logical     do_isorropia        namelist,chem          1              .false. rh    "flag to use ISORROPIA"
 rconfig   logical     do_n2o5het          namelist,chem          1              .false. rh    "flag to do n2o5 heterogenous chemistry via chlorine pathway"
+# Control for aloft modal gravitational settling in MADE/SOA_VBS_HET
+rconfig   integer     aer_settle_opt      namelist,chem          max_domains    0       rh    "MADE aloft modal gravitational settling: 0=off, 1=coarse only, 2=all modes (i/j/c)"
+rconfig   real        aer_settle_vmax     namelist,chem          max_domains    0.50    rh    "Maximum modal gravitational settling velocity cap (m s-1)"
 
 # CHEMISTRY PACKAGE DEFINITIONS
 #
