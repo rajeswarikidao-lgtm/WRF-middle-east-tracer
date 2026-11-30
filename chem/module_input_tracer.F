@@ -818,7 +818,8 @@ CONTAINS
 ! Rajeswari:      below cloud L = H' P / H_col (Henry-limited washout, HYSPLIT form), H' = K_H R T
 ! Rajeswari: P = local rain rate from precr [kg m-2 s-1 = mm s-1]; test mode rn_wd_test_rain > 0 prescribes
 ! Rajeswari: a uniform P in every layer, below-cloud washout only, no re-evaporation.
-   SUBROUTINE rn_wetscav_ls(chem, num_chem, numgas, moist, num_moist, precr, qlsink, t_phy, alt, dz8w, &
+   SUBROUTINE rn_wetscav_ls(chem, num_chem, numgas, moist, num_moist, precr, preci, precs, precg,      &
+                 qlsink, t_phy, alt, dz8w,                                                          &
                  dgnuc, dgacc, dgcor, dtstep, config_flags, id,                                     &
                  wd_iodg, wd_iodaj, wd_iodac, wd_csaj, wd_csac,                                     &
                  ims,ime, jms,jme, kms,kme, its,ite, jts,jte, kts,kte )
@@ -835,6 +836,8 @@ CONTAINS
       REAL, DIMENSION(ims:ime,kms:kme,jms:jme,num_moist), INTENT(IN)    :: moist
       REAL, DIMENSION(ims:ime,kms:kme,jms:jme),           INTENT(IN)    :: precr, qlsink, t_phy, alt, dz8w, &
                                                                            dgnuc, dgacc, dgcor
+! Rajeswari: ice, snow and graupel fluxes [kg m-2 s-1]; with rain they decide re-evaporation and surface deposition
+      REAL, DIMENSION(ims:ime,kms:kme,jms:jme),           INTENT(IN)    :: preci, precs, precg
       REAL, DIMENSION(ims:ime,jms:jme),                   INTENT(INOUT) :: wd_iodg, wd_iodaj, wd_iodac, &
                                                                            wd_csaj, wd_csac
       REAL, INTENT(IN) :: dtstep
@@ -854,6 +857,8 @@ CONTAINS
       INTEGER, DIMENSION(num_chem) :: isp, icl, idg
       LOGICAL :: test, reevap, cloudy, anyrain
       REAL*8  :: p_mmh(kts:kte), wcar(num_chem), lamc(ncls)
+      REAL*8  :: ptot(kts:kte)                       ! Rajeswari: total precipitation flux [kg m-2 s-1]
+      REAL*8  :: rmass_up                            ! Rajeswari: dry-air mass of layer k+1 [kg m-2]
       REAL*8  :: rmass, fe, rel, lam, f, dc, hcol, base, tk, heff, hdim, qliq, faq, qcl
       REAL*8  :: dgn, dga, dgc
       CHARACTER(LEN=32) :: nm
@@ -905,6 +910,8 @@ CONTAINS
             ELSE
                p_mmh(k) = MAX( 0.0D0, DBLE(precr(i,k,j))*3600.0D0 )
             ENDIF
+            ptot(k) = MAX( 0.0D0, DBLE(precr(i,k,j)) + DBLE(preci(i,k,j))                       &
+                                + DBLE(precs(i,k,j)) + DBLE(precg(i,k,j)) )
             IF ( p_mmh(k) .GT. pmin ) THEN
                anyrain = .TRUE.
                hcol    = hcol + DBLE(dz8w(i,k,j))
@@ -912,14 +919,24 @@ CONTAINS
             IF ( .NOT. test .AND. config_flags%rn_wdep_opt .EQ. 1 .AND. qlsink(i,k,j) .GT. 0. ) anyrain = .TRUE.
          ENDDO
          IF ( .NOT. anyrain ) CYCLE
+! Rajeswari: no precipitation anywhere in the column: nothing can be removed to the ground
+         IF ( reevap .AND. MAXVAL(ptot) .LE. 0.0D0 ) CYCLE
 
          wcar(1:nsp) = 0.0D0
          DO k = kte, kts, -1
             rmass = DBLE(dz8w(i,k,j)) / DBLE(alt(i,k,j))     ! Rajeswari: dry-air mass of the layer [kg m-2]
-! Rajeswari: 1. re-evaporation of falling rain between level k+1 and k
+! Rajeswari: 1. re-evaporation of falling precipitation between level k+1 and k (total flux: rain, ice, snow, graupel)
             IF ( reevap .AND. k .LT. kte ) THEN
-               IF ( precr(i,k+1,j) .GT. 0. .AND. precr(i,k,j) .LT. precr(i,k+1,j) ) THEN
-                  fe = DBLE(precr(i,k+1,j) - precr(i,k,j)) / DBLE(precr(i,k+1,j))
+               IF ( ptot(k+1) .LE. 0.0D0 ) THEN
+! Rajeswari: nothing falls out of layer k+1, so what was removed there returns to that layer
+                  rmass_up = DBLE(dz8w(i,k+1,j)) / DBLE(alt(i,k+1,j))
+                  DO n = 1, nsp
+                     IF ( wcar(n) .LE. 0.0D0 ) CYCLE
+                     chem(i,k+1,j,isp(n)) = REAL( DBLE(chem(i,k+1,j,isp(n))) + wcar(n)/rmass_up )
+                     wcar(n) = 0.0D0
+                  ENDDO
+               ELSE IF ( ptot(k) .LT. ptot(k+1) ) THEN
+                  fe = (ptot(k+1) - ptot(k)) / ptot(k+1)
                   fe = MIN( 1.0D0, MAX( 0.0D0, fe ) )
                   DO n = 1, nsp
                      IF ( wcar(n) .LE. 0.0D0 ) CYCLE
@@ -995,6 +1012,15 @@ CONTAINS
                wcar(n) = wcar(n) + dc*rmass
             ENDDO
          ENDDO
+! Rajeswari: no precipitation reaches the ground: what is still carried returns to the lowest layer
+         IF ( reevap .AND. ptot(kts) .LE. 0.0D0 ) THEN
+            rmass = DBLE(dz8w(i,kts,j)) / DBLE(alt(i,kts,j))
+            DO n = 1, nsp
+               IF ( wcar(n) .LE. 0.0D0 ) CYCLE
+               chem(i,kts,j,isp(n)) = REAL( DBLE(chem(i,kts,j,isp(n))) + wcar(n)/rmass )
+               wcar(n) = 0.0D0
+            ENDDO
+         ENDIF
 ! Rajeswari: activity reaching the ground = wet deposition [Bq m-2] (radionuclide species only)
          DO n = 1, nsp
             SELECT CASE ( idg(n) )

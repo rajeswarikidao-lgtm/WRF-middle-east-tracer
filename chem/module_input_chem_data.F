@@ -1326,6 +1326,7 @@ SUBROUTINE input_chem_profile (si_grid)
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   SUBROUTINE bdy_chem_value_racm ( chem, z, nch, numgas,p_co2 )
+    USE module_state_description, ONLY : p_iodg, p_iodaj, p_iodac, p_csaj, p_csac, param_first_scalar   ! Rajeswari
                                   
     IMPLICIT NONE
 
@@ -1353,6 +1354,12 @@ SUBROUTINE input_chem_profile (si_grid)
      endif
      if (nch.eq.p_co2+1)then
        chem=1.7
+       return
+     endif
+! Rajeswari: the radionuclide species have no background: zero boundary value instead of an undefined one
+     if ( nch.ge.param_first_scalar .and. ( nch.eq.p_iodg .or. nch.eq.p_iodaj .or. nch.eq.p_iodac .or.   &
+                                            nch.eq.p_csaj .or. nch.eq.p_csac ) ) then
+       chem=0.
        return
      endif
      if (nch.ge.p_co2+2)return

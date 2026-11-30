@@ -186,6 +186,7 @@ CONTAINS
       REAL :: p(kts:kte)
    REAL, DIMENSION( its:ite, jts:jte, num_chem ) ::   ddvel
    REAL, DIMENSION( num_chem )                   ::   ddmassn
+   REAL, DIMENSION( its:ite, jts:jte )           ::   rn_ddflx_keep   ! Rajeswari: DDFLX of iodg before this step
 
    REAL, DIMENSION( ims:ime, jms:jme, num_chem ) ::   qsrflx ! dry deposition flux of aerosols (explicit aq.-phase cases)
 
@@ -454,6 +455,9 @@ CONTAINS
        END IF
 
 ! diagnose output dry deposition flux
+! Rajeswari: keep the iodg entry; it is recomputed in Bq m-2 after its velocity is set (below)
+       IF ( config_flags%rn_opt == 1 .AND. p_iodg >= param_first_scalar )                     &
+          rn_ddflx_keep(its:ite,jts:jte) = ddflx(its:ite,jts:jte,p_iodg)
        if( config_flags%diagnostic_dep == 1) then
        do i = its, ite
        do j = jts, jte
@@ -693,6 +697,16 @@ CONTAINS
       ddvel(:,:,p_iodac) = 0.
       ddvel(:,:,p_csaj)  = 0.
       ddvel(:,:,p_csac)  = 0.
+   ENDIF
+! Rajeswari: DDFLX of iodg in Bq m-2 (activity mixing ratio x dry-air density x applied velocity x time step);
+! Rajeswari: the generic gas line above assumes ppmv and the velocity before the iodg options
+   IF ( config_flags%diagnostic_dep == 1 .AND. config_flags%gas_drydep_opt == WESELY .AND.          &
+        config_flags%rn_opt == 1 .AND. p_iodg >= param_first_scalar ) THEN
+      DO j = jts, jte
+      DO i = its, ite
+         ddflx(i,j,p_iodg) = rn_ddflx_keep(i,j) + chem(i,kts,j,p_iodg) / alt(i,kts,j) * ddvel(i,j,p_iodg) * dtstep
+      ENDDO
+      ENDDO
    ENDIF
 ! ===== added by Rajeswari : END =====
 

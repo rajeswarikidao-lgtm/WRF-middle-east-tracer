@@ -643,6 +643,25 @@ end if
         endif
     ENDIF
 
+! ===== added by Rajeswari (radionuclide set-up checks) : START =====
+! Rajeswari: stop instead of running with a radionuclide process that would be silently inactive or applied twice
+    IF ( config_flags%rn_opt == 1 ) THEN
+       IF ( config_flags%rn_wdep_opt > 0 .AND. config_flags%rn_wd_test_rain <= 0. .AND.                       &
+            config_flags%mp_physics /= 2 .AND. config_flags%mp_physics /= 10 .AND. config_flags%mp_physics /= 40 ) THEN
+          CALL wrf_error_fatal("ERROR: rn_wdep_opt > 0 needs mp_physics = 2, 10 or 40 (they provide qlsink, precr)")
+       ENDIF
+       IF ( num_vert_mix > 0 .AND. ( config_flags%rn_aer_ddep_opt > 0 .OR. config_flags%rn_iodg_ddep_opt > 0 ) ) THEN
+          CALL wrf_error_fatal("ERROR: RN dry deposition needs num_vert_mix = 0 (no chemical mixing in the PBL scheme)")
+       ENDIF
+       IF ( config_flags%rn_settle_opt /= 0 ) THEN
+          CALL wrf_error_fatal("ERROR: rn_settle_opt is reserved (settling aloft not implemented); set it to 0")
+       ENDIF
+       IF ( config_flags%wetscav_onoff < 0 ) THEN
+          CALL wrf_error_fatal("ERROR: wetscav_onoff < 0 also scavenges the RN tags; use 0 with rn_wdep_opt")
+       ENDIF
+    ENDIF
+! ===== added by Rajeswari : END =====
+
     stepbioe=nint(bioemdt*60./dt)
     stepphot=nint(photdt*60./dt)
     stepchem=nint(chemdt*60./dt)

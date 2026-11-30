@@ -1889,7 +1889,8 @@ end if !Chemistry time step check
       ENDIF
 ! Rajeswari: Stage E2 - large-scale wet scavenging, every model step (precr and qlsink come from the microphysics)
       IF ( config_flags%rn_wdep_opt > 0 ) THEN
-         CALL rn_wetscav_ls(chem, num_chem, numgas, moist, num_moist, grid%precr, grid%qlsink, t_phy, rri, dz8w, &
+         CALL rn_wetscav_ls(chem, num_chem, numgas, moist, num_moist, grid%precr, grid%preci, grid%precs,       &
+                 grid%precg, grid%qlsink, t_phy, rri, dz8w,                                                    &
                  grid%rn_dgnuc, grid%rn_dgacc, grid%rn_dgcor, grid%dt, config_flags, grid%id,                   &
                  grid%rn_wdls_iodg, grid%rn_wdls_iodaj, grid%rn_wdls_iodac, grid%rn_wdls_csaj, grid%rn_wdls_csac, &
                  ims,ime, jms,jme, kms,kme, its,ite, jts,jte, kts,kte )
