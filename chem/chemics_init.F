@@ -653,12 +653,19 @@ end if
        IF ( num_vert_mix > 0 .AND. ( config_flags%rn_aer_ddep_opt > 0 .OR. config_flags%rn_iodg_ddep_opt > 0 ) ) THEN
           CALL wrf_error_fatal("ERROR: RN dry deposition needs num_vert_mix = 0 (no chemical mixing in the PBL scheme)")
        ENDIF
-       IF ( config_flags%rn_settle_opt /= 0 ) THEN
-          CALL wrf_error_fatal("ERROR: rn_settle_opt is reserved (settling aloft not implemented); set it to 0")
-       ENDIF
        IF ( config_flags%wetscav_onoff < 0 ) THEN
           CALL wrf_error_fatal("ERROR: wetscav_onoff < 0 also scavenges the RN tags; use 0 with rn_wdep_opt")
        ENDIF
+    ENDIF
+! ===== added by Rajeswari : END =====
+! ===== added by Rajeswari (settling aloft switch) : START =====
+! Rajeswari: settling aloft is controlled by aer_settle_opt alone, also in runs without radionuclides;
+! Rajeswari: rn_settle_opt is retired
+    IF ( config_flags%rn_settle_opt /= 0 ) THEN
+       CALL wrf_error_fatal("ERROR: rn_settle_opt is retired; use aer_settle_opt (0 off, 1 coarse mode, 2 all modes)")
+    ENDIF
+    IF ( config_flags%aer_settle_opt > 0 .AND. config_flags%chem_opt /= RACM_SOA_VBS_HET_KPP ) THEN
+       CALL wrf_error_fatal("ERROR: aer_settle_opt > 0 is implemented only for chem_opt = 100 (RACM_SOA_VBS_HET_KPP)")
     ENDIF
 ! ===== added by Rajeswari : END =====
 

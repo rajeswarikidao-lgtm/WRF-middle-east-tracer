@@ -1509,6 +1509,12 @@ state    real  cvlim1          ikj     misc        1         -      r        "cv
 state    real  cvlim2          ikj     misc        1         -      r        "cvlim2"                "cond.vapor from biogenics"            "?"
 state    real  snu             ikj     misc        1         -      rh        "snu"                   "2nd moment Aitken mode"               "m2 m-3"
 state    real  sac             ikj     misc        1         -      rh        "sac"                   "2nd moment Aitken mode"               "m2 m-3"
+state    real  vsed_i0         ikj     misc        1         -      rh        "vsed_i0"               "Aitken mode number settling velocity"      "m s-1"
+state    real  vsed_i3         ikj     misc        1         -      rh        "vsed_i3"               "Aitken mode mass settling velocity"        "m s-1"
+state    real  vsed_j0         ikj     misc        1         -      rh        "vsed_j0"               "Accumulation mode number settling velocity" "m s-1"
+state    real  vsed_j3         ikj     misc        1         -      rh        "vsed_j3"               "Accumulation mode mass settling velocity"  "m s-1"
+state    real  vsed_c0         ikj     misc        1         -      rh        "vsed_c0"               "Coarse mode number settling velocity"      "m s-1"
+state    real  vsed_c3         ikj     misc        1         -      rh        "vsed_c3"               "Coarse mode mass settling velocity"        "m s-1"
 # non-transported radical species for RACM
 state    real  addt         ikj     misc        1         -      r        "addt"                "Radicals" "ppm"
 state    real  addx         ikj     misc        1         -      r        "addx"                "Radicals" "ppm"
@@ -3960,6 +3966,9 @@ rconfig   real        af_lambda_end       namelist,chem          max_domains    
 
 rconfig   logical     do_isorropia        namelist,chem          1              .false. rh    "flag to use ISORROPIA"
 rconfig   logical     do_n2o5het          namelist,chem          1              .false. rh    "flag to do n2o5 heterogenous chemistry via chlorine pathway"
+# Control for aloft modal gravitational settling in MADE/SOA_VBS_HET
+rconfig   integer     aer_settle_opt      namelist,chem          max_domains    0       rh    "MADE aloft modal gravitational settling: 0=off, 1=coarse only, 2=all modes (i/j/c)"
+rconfig   real        aer_settle_vmax     namelist,chem          max_domains    0.50    rh    "Maximum modal gravitational settling velocity cap (m s-1)"
 
 # CHEMISTRY PACKAGE DEFINITIONS
 #
@@ -4247,7 +4256,7 @@ rconfig   integer   rn_opt             namelist,chem   max_domains   0      rh  
 rconfig   integer   rn_coag_opt        namelist,chem   max_domains   0      rh   "rn_coag_opt"        "j-to-coarse coagulation transfer 0=off 1=on"   ""
 rconfig   real      rn_coag_factor     namelist,chem   max_domains   1.0    rh   "rn_coag_factor"     "scaling factor for j-to-coarse coag rate"      ""
 rconfig   real      rn_iod_frac_part   namelist,chem   max_domains   0.19   rh   "rn_iod_frac_part"   "fraction of released I-131 put in iodaj"       ""
-rconfig   integer   rn_settle_opt      namelist,chem   max_domains   0      rh   "rn_settle_opt"      "coarse mode settling 0=off 1=on"               ""
+rconfig   integer   rn_settle_opt      namelist,chem   max_domains   0      rh   "rn_settle_opt"      "retired, must be 0: use aer_settle_opt"               ""
 rconfig   real      rn_iodg_vd         namelist,chem   max_domains   0.     rh   "rn_iodg_vd"         "iodg dry deposition velocity"                  "m s-1"
 rconfig   real      rn_init_aj         namelist,chem   max_domains   0.     rh   "rn_init_aj"         "uniform initial iodg, iodaj and csaj for tests"      "Bq kg-1"
 # Rajeswari: Stage C2 - switch for dry deposition of the particle tags only (default 1 = as in Stage B)
