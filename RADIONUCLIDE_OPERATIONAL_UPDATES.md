@@ -1,8 +1,7 @@
 # Operational Updates on `oper-isotope-v4.6.1`
 
 **Base commit**: [`ee63caf2`](https://github.com/rajeswarikidao-lgtm/WRF-middle-east-tracer/commit/ee63caf2) (`isotope-decay-tracer-v4.6.1`, tag `rn-stageH-pass`)  
-**Operational commit**: `294577a2` (`oper-isotope-v4.6.1`)  
-**Scope**: Host dust-routing alignment (`chem_opt=100`), exact double-precision release/decay timing for CFL-adaptive time stepping and warm restarts, and differentiated land vs. dynamic sea-water `iodg` dry deposition (`rn_iodg_ddep_opt=3`).
+**Scope**: Host dust-routing alignment (`chem_opt=100`), exact double-precision release/decay timing for CFL-adaptive time stepping and warm restarts, differentiated land vs. dynamic sea-water `iodg` dry deposition (`rn_iodg_ddep_opt=3`), and all-layer MADE + radionuclide modal gravitational settling with unified surface `VDVG_2` (`aer_settle_opt` / `rn_settle_opt`).
 
 ---
 
@@ -46,7 +45,26 @@
 
 ---
 
-## 4. Reference Operational `&dynamics` / `&chem` Namelist
+## 4. All-Layer Modal Gravitational Settling & Unified Surface `VDVG_2` (`aer_settle_opt` / `rn_settle_opt`)
+
+- **`Registry/registry.chem`**:
+  - Added `&chem` namelist controls `aer_settle_opt` (`0` = off [default, bit-identical baseline], `1` = coarse mode only, `2` = all 3 MADE modes) and `aer_settle_vmax` (default `0.50 m s-1`), complementing `rn_settle_opt`, plus 3D diagnostic velocity fields `vsed_i0`, `vsed_i3`, `vsed_j0`, `vsed_j3`, `vsed_c0`, `vsed_c3`.
+- **`chem/dry_dep_driver.F` & `chem/module_aerosols_soa_vbs_het.F` (`soa_vbs_het_settling_driver`)**:
+  - Activated whenever `MAX(aer_settle_opt, rn_settle_opt) > 0` (`chem_opt = 100` / `RACM_SOA_VBS_HET_KPP`):
+    - `eff_opt = 1`: settles host coarse mode (`soila`, `seas`, `antha`, `corn`) together with passive coarse radionuclide tracers (`iodac`, `csac`).
+    - `eff_opt = 2`: settles all 3 MADE modes (Aitken `i`, Accumulation `j`, Coarse `c` host mass & number species) together with accumulation + coarse radionuclide tracers (`iodaj`, `csaj`, `iodac`, `csac`).
+    - Modal geometric diameter `d_g` and particle density diagnostics are computed strictly from host MADE aerosol mass/number species, and velocities are capped at `aer_settle_vmax`.
+- **Quadrature, Surface `VDVG_2` Unification & Column Solver**:
+  - **Moment-shifted 7-point Gauss–Hermite quadrature** (`calc_mode_vsed_gh`): evaluates 0th-moment number settling around `d_g` and shifts 3rd-moment mass settling analytically to `d_g3 = d_g * exp(3 * ln^2(sigma_g))` with Cunningham slip and 8-iteration geometric Schiller–Naumann drag (`< 0.05%` relative error vs 100–400 pt references across all 3 MADE modes, eliminating the ~51% coarse-mode underestimation of unshifted GH7).
+  - **Unified surface `VDVG_2`** (`calc_mode_vsed_gh` + moment-shifted `calc_mode_vturb_gh`): when `MAX(aer_settle_opt, rn_settle_opt) > 0`, surface dry deposition reuses `calc_mode_vsed_gh` so aloft and surface velocities share the exact same physics (`VDEP = VSED + VTURB`); when `0`, legacy `VDVG_2` runs unmodified.
+  - **Implicit column transport** (`settle_column_implicit`): single-pass top-down `REAL(KIND=8)` backward-Euler flux solver in dry-air mass coordinates (unconditionally stable for `CFL > 1`, positive-definite, mass error `< 1e-15`), with bottom boundary flux `v_out(kts) = 0` so surface removal stays solely in `vertmx` + `ddvel`.
+- **In-Repo Reference Derivation & Verification Script**:
+  - `doc/chem_modal_settling/WRF_Chem_Modal_Settling_Analysis.pdf`
+  - `doc/chem_modal_settling/make_settling_analysis_pdf.py`
+
+---
+
+## 5. Reference Operational `&dynamics` / `&chem` Namelist
 
 ```fortran
 &dynamics
@@ -59,6 +77,8 @@
  ne_area                             = 123,
  conv_tr_wetscav                     = 0,
  iso_conv_wetscav                    = 0,
+ aer_settle_opt                      = 0,     ! 0=off, 1=coarse (+iodac/csac), 2=all modes (+iodaj/csaj)
+ aer_settle_vmax                     = 0.50,  ! settling velocity cap [m s-1]
  rn_opt                              = 1,
  rn_init_aj                          = 0.,
  rn_iod_frac_part                    = 0.2,
@@ -66,7 +86,7 @@
  rn_coag_factor                      = 1.,
  rn_upt_opt                          = 2,
  rn_upt_gamma                        = 0.001,
- rn_settle_opt                       = 0,
+ rn_settle_opt                       = 0,     ! 0=off, 1=coarse (+iodac/csac)
  rn_aer_ddep_opt                     = 1,
  rn_iodg_ddep_opt                    = 3,
  rn_iodg_vd                          = 0.,
@@ -83,7 +103,7 @@
 
 ---
 
-## 5. Verification Summary (`2026-11-22` `00..02 UTC`, `10 km` Gulf `d01`, `1h + 1h` Warm Restart)
+## 6. Verification Summary (`2026-11-22` `00..02 UTC`, `10 km` Gulf `d01`, `1h + 1h` Warm Restart)
 
 - **Donor CAMS IC Transfer**: `116` host chemistry/aerosol species copied, radionuclide fields initialized cleanly at `0.0`.
 - **Restart & CFL Stability**: Segment 1 (`00..01Z`) and Segment 2 (`01..02Z`, `restart = .true.`, `override_restart_timers = .true.`, adaptive `dt = 30..75 s`) completed with `SUCCESS COMPLETE WRF` and `0` CFL warnings.
