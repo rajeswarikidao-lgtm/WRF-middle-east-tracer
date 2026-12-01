@@ -8069,8 +8069,10 @@ END SUBROUTINE soa_vbs_source_du
    SUBROUTINE calc_mode_vsed_gh(dg, ln_sg, pdens, rho_air, amu, xlm, vmax, v0, v3)
 !
 ! Compute 0th-moment (number) and 3rd-moment (mass) lognormal gravitational
-! settling velocities [m s-1] using 7-point Gauss-Hermite quadrature with
-! Cunningham slip correction and iterative Schiller-Naumann non-Stokes drag.
+! settling velocities [m s-1] using moment-shifted 7-point Gauss-Hermite
+! quadrature (0th moment centered at dg; 3rd moment centered analytically at
+! mass median diameter dg3 = dg * exp(3 * ln(sigma_g)^2)) with Cunningham slip
+! correction and iterative Schiller-Naumann non-Stokes drag.
 !
       IMPLICIT NONE
 
@@ -8085,40 +8087,42 @@ END SUBROUTINE soa_vbs_source_du
             0.0009717812450995, 0.05451558281913, 0.4256072526101, 0.8102646175568, &
             0.4256072526101,    0.05451558281913, 0.0009717812450995 /)
 
-      INTEGER :: n, it
-      REAL :: dconst2, dratio, dq, knq, cunq, vstokes, vq, rep, fdrag
-      REAL :: sum0, sum3, norm3
+      INTEGER :: ipass, n, it
+      REAL :: dconst2, dq, knq, cunq, vstokes, vq, rep, fdrag, sum_v
+      REAL :: d_center(2), v_mom(2)
 
       v0 = 0.0
       v3 = 0.0
       IF (dg <= 0.0 .OR. pdens <= rho_air .OR. amu <= 0.0 .OR. vmax <= 0.0) RETURN
 
-      dconst2 = grav * (pdens - rho_air) / (18.0 * amu)
-      sum0 = 0.0
-      sum3 = 0.0
+      dconst2     = grav * (pdens - rho_air) / (18.0 * amu)
+      d_center(1) = dg
+      d_center(2) = dg * EXP(3.0 * ln_sg * ln_sg)
 
-      DO n = 1, ngh
-         dratio  = EXP(y_gh(n) * sqrt2 * ln_sg)
-         dq      = dg * dratio
-         knq     = 2.0 * xlm / dq
-         cunq    = 1.0 + knq * (1.257 + 0.4 * EXP(-1.1 / MAX(knq, 1.0E-6)))
-         vstokes = MAX(0.0, dconst2 * cunq * dq * dq)
+      DO ipass = 1, 2
+         sum_v = 0.0
+         DO n = 1, ngh
+            dq      = d_center(ipass) * EXP(y_gh(n) * sqrt2 * ln_sg)
+            knq     = 2.0 * xlm / dq
+            cunq    = 1.0 + knq * (1.257 + 0.4 * EXP(-1.1 / MAX(knq, 1.0E-6)))
+            vstokes = MAX(0.0, dconst2 * cunq * dq * dq)
 
-         vq = vstokes
-         DO it = 1, 6
-            rep   = rho_air * vq * dq / amu
-            fdrag = 1.0 + 0.15 * (MAX(rep, 0.0) ** 0.687)
-            vq    = 0.5 * (vq + vstokes / fdrag)
+            vq = vstokes
+            IF (rho_air * vstokes * dq / amu > 1.0E-4) THEN
+               DO it = 1, 8
+                  rep   = rho_air * vq * dq / amu
+                  fdrag = 1.0 + 0.15 * (MAX(rep, 0.0) ** 0.687)
+                  vq    = SQRT(MAX(vq * (vstokes / fdrag), 0.0))
+               END DO
+            END IF
+
+            sum_v = sum_v + w_gh(n) * vq
          END DO
-
-         sum0 = sum0 + w_gh(n) * vq
-         sum3 = sum3 + w_gh(n) * vq * (dratio ** 3)
+         v_mom(ipass) = MIN(vmax, MAX(0.0, sum_v / sqrtpi))
       END DO
 
-      norm3 = EXP(4.5 * ln_sg * ln_sg)
-      v0 = MIN(vmax, MAX(0.0, sum0 / sqrtpi))
-      v3 = MIN(vmax, MAX(0.0, sum3 / (sqrtpi * norm3)))
-      v0 = MIN(v0, v3)
+      v3 = v_mom(2)
+      v0 = MIN(v_mom(1), v3)
 
    END SUBROUTINE calc_mode_vsed_gh
 
