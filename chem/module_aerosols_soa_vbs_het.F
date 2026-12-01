@@ -8073,6 +8073,11 @@ END SUBROUTINE soa_vbs_source_du
 ! quadrature (0th moment centered at dg; 3rd moment centered analytically at
 ! mass median diameter dg3 = dg * exp(3 * ln(sigma_g)^2)) with Cunningham slip
 ! correction and iterative Schiller-Naumann non-Stokes drag.
+! Note: applies to aloft settling only; legacy surface dry deposition (VDVG_2)
+! is intentionally left unchanged for bit-identical aer_settle_opt = 0.
+! Reference documentation & verification script:
+!   doc/chem_modal_settling/WRF_Chem_Modal_Settling_Analysis.pdf
+!   doc/chem_modal_settling/make_settling_analysis_pdf.py
 !
       IMPLICIT NONE
 
@@ -8134,6 +8139,9 @@ END SUBROUTINE soa_vbs_source_du
 ! dry-air mass coordinates (m_k = dz_k / alt_k). Unconditionally stable,
 ! positive-definite, and strictly mass-conserving. Sets outflow v_s(kts)=0 at
 ! the lowest layer so surface removal stays solely in vertmx + ddvel.
+! Reference documentation (Section 4):
+!   doc/chem_modal_settling/WRF_Chem_Modal_Settling_Analysis.pdf
+!   doc/chem_modal_settling/make_settling_analysis_pdf.py
 !
       IMPLICIT NONE
 
@@ -8182,6 +8190,9 @@ END SUBROUTINE soa_vbs_source_du
 !     0 : off (bit-identical baseline)
 !     1 : coarse mode only (soila, seas, antha, corn; + iodac, csac)
 !     2 : all 3 modes (Aitken i, Accumulation j, Coarse c; + iodaj, csaj, iodac, csac)
+! Mathematical derivation, quadrature error analysis, and 1D column tests:
+!   doc/chem_modal_settling/WRF_Chem_Modal_Settling_Analysis.pdf
+!   doc/chem_modal_settling/make_settling_analysis_pdf.py
 !
       USE module_configure, ONLY: grid_config_rec_type
 
