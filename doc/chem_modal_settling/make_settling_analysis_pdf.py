@@ -350,7 +350,7 @@ def build_html_and_pdf(work_dir: Path, out_pdf: Path) -> None:
 
 <div class="hdr">
   <h1>Aloft Modal Gravitational Settling for MADE in WRF-Chem: Quadrature Analysis, Non-Stokes Drag, and Implicit Transport</h1>
-  <div class="meta"><b>Target Code:</b> <code>chem/module_aerosols_soa_vbs_het.F</code> (<code>calc_mode_vsed_gh</code>, <code>settle_column_implicit</code>, <code>soa_vbs_het_settling_driver</code>) &nbsp;|&nbsp; <b>Branches:</b> <code>v4.6.1-middle-east</code>, <code>oper-isotope-v4.6.1</code> &nbsp;|&nbsp; <b>Date:</b> 2026-12-01</div>
+  <div class="meta"><b>Target Code:</b> <code>chem/module_aerosols_soa_vbs_het.F</code> (<code>calc_mode_vsed_gh</code>, <code>calc_mode_vturb_gh</code>, <code>VDVG_2</code>, <code>settle_column_implicit</code>, <code>soa_vbs_het_settling_driver</code>) &nbsp;|&nbsp; <b>Branches:</b> <code>v4.6.1-middle-east</code>, <code>oper-isotope-v4.6.1</code> &nbsp;|&nbsp; <b>Date:</b> 2026-12-01</div>
 </div>
 
 <h2>1. Mathematical Origin of the Unshifted 7-Point Quadrature Bias</h2>
@@ -433,8 +433,8 @@ def build_html_and_pdf(work_dir: Path, out_pdf: Path) -> None:
   <li><b>Namelist Controls &amp; Host/RN Decoupling:</b> <code>aer_settle_opt = 0</code> (off, exact bit-identical baseline), <code>1</code> (coarse mode: <code>soila, seas, antha, corn</code> + <code>iodac, csac</code>), <code>2</code> (all 3 MADE modes <i>i/j/c</i> + <code>iodaj, csaj, iodac, csac</code>), capped by <code>aer_settle_vmax = 0.50</code> m s⁻¹. Modal size/density diagnostics depend strictly on host MADE aerosol mass/number, never on <code>Bq kg⁻¹</code> radionuclide tags or gas <code>iodg</code>.</li>
 </ul>
 
-<div class="warn">
-  <b>Note on Upstream WRF-Chem <code>VDVG_2</code>:</b> The same unshifted 7-point quadrature exists in WRF-Chem's legacy surface deposition routine <code>VDVG_2</code> for the <code>VSEDQ</code> term; updating aloft settling with moment-shifted GH7 avoids propagating that −40%..−51% coarse-mode truncation error aloft while maintaining full non-Stokes physics.
+<div class="callout">
+  <b>Unified Surface <code>VDVG_2</code> &amp; Aloft Consistency:</b> When <code>aer_settle_opt &gt; 0</code> (or <code>rn_settle_opt &gt; 0</code>), surface dry deposition <code>VDVG_2</code> reuses the exact same <code>calc_mode_vsed_gh</code> for <code>VSED</code> together with moment-shifted <code>calc_mode_vturb_gh</code> for <code>&lt;1/R<sub>surf</sub>&gt;</code> (<code>VDEP = VSED + VTURB</code>). This eliminates both code duplication and the surface bottleneck of legacy <code>VDVG_2</code> (−32% at <i>d<sub>g</sub></i> = 1 µm due to unshifted GH7 truncation and +36% at <i>d<sub>g</sub></i> = 5 µm due to unretarded Stokes <code>VSEDQ</code>), while preserving bit-identical legacy <code>VDVG_2</code> at option 0.
 </div>
 
 </body>

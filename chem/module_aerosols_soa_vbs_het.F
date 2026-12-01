@@ -860,8 +860,13 @@ SUBROUTINE     soa_vbs_het_depdriver (id,config_flags,ktau,dtstep,              
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
 INTEGER :: i,j,k,l
+LOGICAL :: use_unified_vsed
+REAL    :: vmax_settle
 !
 !     print *,'in sorgdepdriver ',its,ite,jts,jte
+      use_unified_vsed = (MAX(config_flags%aer_settle_opt, config_flags%rn_settle_opt) > 0)
+      vmax_settle      = config_flags%aer_settle_vmax
+      IF (vmax_settle <= 0.0) vmax_settle = 0.50
       do l=1,numaer
        do i=its,ite
         do j=jts,jte
@@ -1045,7 +1050,7 @@ INTEGER :: i,j,k,l
              ZNTT, RMOLM, AMU, DGNUC, DGACC, DGCOR,XLM,&
              KNNUC, KNACC,KNCOR,                       &
              PDENSN, PDENSA, PDENSC,                   &
-             VSED, VDEP )
+             VSED, VDEP, use_unified_vsed, vmax_settle )
         endif
 
         VGSA(i, j, VSO4AJ )  =  VDEP(1, VDMACC )
@@ -6464,7 +6469,7 @@ SUBROUTINE VDVG_2( BLKSIZE, NSPCSDA, NUMCELLS,         &
              DGNUC, DGACC, DGCOR, XLM,                 &
              KNNUC, KNACC,KNCOR,                       &
              PDENSN, PDENSA, PDENSC,                   &
-             VSED, VDEP)
+             VSED, VDEP, use_unified_vsed, vmax_in )
 
 ! *** calculate size-averaged particle dry deposition and 
 !     size-averaged sedimentation velocities.
@@ -6475,6 +6480,8 @@ SUBROUTINE VDVG_2( BLKSIZE, NSPCSDA, NUMCELLS,         &
       INTEGER NUMCELLS                ! actual number of cells in arrays 
       INTEGER LAYER                   ! number of layer
       INTEGER, PARAMETER :: iprnt = 0
+      LOGICAL, INTENT(IN), OPTIONAL :: use_unified_vsed
+      REAL,    INTENT(IN), OPTIONAL :: vmax_in
 
 !     REAL CBLK( BLKSIZE, NSPCSDA ) ! main array of variables
       REAL BLKTA( BLKSIZE )         ! Air temperature [ K ]
@@ -6516,9 +6523,96 @@ SUBROUTINE VDVG_2( BLKSIZE, NSPCSDA, NUMCELLS,         &
 
       ! no Wesley deposition, otherwise EC is too low
       PARAMETER (IdoWesCor = 0) ! IdoWesCor = 1 means do Wesley (85) convective correction to PM dry dep velocities; 0 means don't do correction
+
+      LOGICAL :: do_unified
+      REAL    :: vmax_loc, dg_b, pdens_b, vs0, vs3, vt0, vt3
+      REAL    :: ln_sgn_l, ln_sga_l, ln_sgc_l
+      REAL, PARAMETER :: pdens_min_l = 1000.0, pdens_max_l = 4000.0
+
       IF (ISTOPvd0.EQ.1)THEN
       RETURN
       ENDIF
+
+! *** Unified profile-consistent surface VSED + VDEP when aer_settle_opt > 0:
+!     reuses calc_mode_vsed_gh (identical to aloft settling) and moment-shifted
+!     calc_mode_vturb_gh (<1/R_surf>), keeping legacy path bit-identical at opt=0.
+      do_unified = .FALSE.
+      IF (PRESENT(use_unified_vsed)) do_unified = use_unified_vsed
+      IF (do_unified) THEN
+         vmax_loc = 0.50
+         IF (PRESENT(vmax_in)) THEN
+            IF (vmax_in > 0.0) vmax_loc = vmax_in
+         END IF
+         ln_sgn_l = LOG(sginin)
+         ln_sga_l = LOG(sginia)
+         ln_sgc_l = LOG(sginic)
+
+         DO LCELL = 1, NUMCELLS
+            dg_b    = MIN(MAX(DGNUC(LCELL), 0.2 * dginin), 10.0 * dginin)
+            pdens_b = MIN(pdens_max_l, MAX(pdens_min_l, PDENSN(LCELL)))
+            CALL calc_mode_vsed_gh(dg_b, ln_sgn_l, pdens_b, BLKDENS(LCELL), &
+                                   AMU(LCELL), XLM(LCELL), vmax_loc, vs0, vs3)
+            VSED(LCELL, VSNNUC) = vs0
+            VSED(LCELL, VSMNUC) = vs3
+
+            dg_b    = MIN(MAX(DGACC(LCELL), 0.2 * dginia), 10.0 * dginia)
+            pdens_b = MIN(pdens_max_l, MAX(pdens_min_l, PDENSA(LCELL)))
+            CALL calc_mode_vsed_gh(dg_b, ln_sga_l, pdens_b, BLKDENS(LCELL), &
+                                   AMU(LCELL), XLM(LCELL), vmax_loc, vs0, vs3)
+            VSED(LCELL, VSNACC) = vs0
+            VSED(LCELL, VSMACC) = vs3
+
+            dg_b    = MIN(MAX(DGCOR(LCELL), 0.2 * dginic), 10.0 * dginic)
+            pdens_b = MIN(pdens_max_l, MAX(pdens_min_l, PDENSC(LCELL)))
+            CALL calc_mode_vsed_gh(dg_b, ln_sgc_l, pdens_b, BLKDENS(LCELL), &
+                                   AMU(LCELL), XLM(LCELL), vmax_loc, vs0, vs3)
+            VSED(LCELL, VSNCOR) = vs0
+            VSED(LCELL, VSMCOR) = vs3
+
+            IF (LAYER .EQ. 1) THEN
+               DCONST1 = BOLTZ * BLKTA(LCELL) / (THREEPI * AMU(LCELL))
+               DCONST3 = USTAR(LCELL) / (9.0 * AMU(LCELL) * COLCTR_BIGD)
+               NU      = AMU(LCELL) / BLKDENS(LCELL)
+               UTSCALE = 1.0
+               IF (IdoWesCor .EQ. 1) THEN
+                  IF (RMOLM(LCELL) .LT. 0.0) THEN
+                     CZH = -1.0 * PBLH(LCELL) * RMOLM(LCELL)
+                     IF (CZH .GT. 30.0) THEN
+                        UTSCALE = 0.45 * CZH**0.6667
+                     ELSE
+                        UTSCALE = 1.0 + (-300.0 * RMOLM(LCELL))**0.6667
+                     END IF
+                  END IF
+               END IF
+               UTSCALE = USTAR(LCELL) * UTSCALE
+
+               dg_b    = MIN(MAX(DGNUC(LCELL), 0.2 * dginin), 10.0 * dginin)
+               pdens_b = MIN(pdens_max_l, MAX(pdens_min_l, PDENSN(LCELL)))
+               CALL calc_mode_vturb_gh(dg_b, ln_sgn_l, pdens_b, .FALSE., NU, &
+                                       DCONST1, DCONST3, XLM(LCELL), RA(LCELL), &
+                                       UTSCALE, ZNTT(LCELL), vt0, vt3)
+               VDEP(LCELL, VDNNUC) = VSED(LCELL, VSNNUC) + vt0
+               VDEP(LCELL, VDMNUC) = VSED(LCELL, VSMNUC) + vt3
+
+               dg_b    = MIN(MAX(DGACC(LCELL), 0.2 * dginia), 10.0 * dginia)
+               pdens_b = MIN(pdens_max_l, MAX(pdens_min_l, PDENSA(LCELL)))
+               CALL calc_mode_vturb_gh(dg_b, ln_sga_l, pdens_b, .FALSE., NU, &
+                                       DCONST1, DCONST3, XLM(LCELL), RA(LCELL), &
+                                       UTSCALE, ZNTT(LCELL), vt0, vt3)
+               VDEP(LCELL, VDNACC) = VSED(LCELL, VSNACC) + vt0
+               VDEP(LCELL, VDMACC) = VSED(LCELL, VSMACC) + vt3
+
+               dg_b    = MIN(MAX(DGCOR(LCELL), 0.2 * dginic), 10.0 * dginic)
+               pdens_b = MIN(pdens_max_l, MAX(pdens_min_l, PDENSC(LCELL)))
+               CALL calc_mode_vturb_gh(dg_b, ln_sgc_l, pdens_b, .TRUE., NU,  &
+                                       DCONST1, DCONST3, XLM(LCELL), RA(LCELL), &
+                                       UTSCALE, ZNTT(LCELL), vt0, vt3)
+               VDEP(LCELL, VDNCOR) = VSED(LCELL, VSNCOR) + vt0
+               VDEP(LCELL, VDMCOR) = VSED(LCELL, VSMCOR) + vt3
+            END IF
+         END DO
+         RETURN
+      END IF
 ! *** check layer value. 
 
       IF(iprnt.eq.1) print *,'In VDVG, Layer=',LAYER
@@ -8073,8 +8167,9 @@ END SUBROUTINE soa_vbs_source_du
 ! quadrature (0th moment centered at dg; 3rd moment centered analytically at
 ! mass median diameter dg3 = dg * exp(3 * ln(sigma_g)^2)) with Cunningham slip
 ! correction and iterative Schiller-Naumann non-Stokes drag.
-! Note: applies to aloft settling only; legacy surface dry deposition (VDVG_2)
-! is intentionally left unchanged for bit-identical aer_settle_opt = 0.
+! Single unified velocity routine used for BOTH aloft settling
+! (soa_vbs_het_settling_driver) AND surface VSED/VDEP (VDVG_2 when
+! aer_settle_opt > 0); legacy VDVG_2 is retained only for aer_settle_opt = 0.
 ! Reference documentation & verification script:
 !   doc/chem_modal_settling/WRF_Chem_Modal_Settling_Analysis.pdf
 !   doc/chem_modal_settling/make_settling_analysis_pdf.py
@@ -8130,6 +8225,76 @@ END SUBROUTINE soa_vbs_source_du
       v0 = MIN(v_mom(1), v3)
 
    END SUBROUTINE calc_mode_vsed_gh
+
+!===========================================================================
+
+   SUBROUTINE calc_mode_vturb_gh(dg, ln_sg, pdens, is_coarse, nu, &
+                                 dconst1, dconst3, xlm, ra, utscale, zntt, &
+                                 vt0, vt3)
+!
+! Compute 0th-moment (number) and 3rd-moment (mass) lognormal turbulent/surface
+! collection velocity <1 / R_surf(d)> [m s-1] using moment-shifted 7-point
+! Gauss-Hermite quadrature (0th at dg, 3rd at dg3 = dg * exp(3 * ln(sigma_g)^2))
+! with MADE/Peters-Eiden/McKeen/Slinn collection efficiencies so surface VDEP
+! matches calc_mode_vsed_gh quadrature accuracy across the entire profile.
+! Reference documentation:
+!   doc/chem_modal_settling/WRF_Chem_Modal_Settling_Analysis.pdf
+!   doc/chem_modal_settling/make_settling_analysis_pdf.py
+!
+      IMPLICIT NONE
+
+      REAL,    INTENT(IN)  :: dg, ln_sg, pdens, nu, dconst1, dconst3, xlm
+      REAL,    INTENT(IN)  :: ra, utscale, zntt
+      LOGICAL, INTENT(IN)  :: is_coarse
+      REAL,    INTENT(OUT) :: vt0, vt3
+
+      INTEGER, PARAMETER :: ngh = 7
+      REAL, PARAMETER, DIMENSION(ngh) :: y_gh = (/ &
+           -2.651961356835233, -1.673551628767471, -0.816287882858965, 0.0, &
+            0.816287882858965,  1.673551628767471,  2.651961356835233 /)
+      REAL, PARAMETER, DIMENSION(ngh) :: w_gh = (/ &
+            0.0009717812450995, 0.05451558281913, 0.4256072526101, 0.8102646175568, &
+            0.4256072526101,    0.05451558281913, 0.0009717812450995 /)
+
+      INTEGER :: ipass, n
+      REAL :: dq, knq, cunq, scq, stq, eff_dif, eff_imp, eff_int, rbcor
+      REAL :: vdplim, rsurfq, sum_v, d_center(2), v_mom(2)
+
+      vt0 = 0.0
+      vt3 = 0.0
+      IF (dg <= 0.0 .OR. utscale <= 0.0) RETURN
+
+      d_center(1) = dg
+      d_center(2) = dg * EXP(3.0 * ln_sg * ln_sg)
+
+      DO ipass = 1, 2
+         sum_v = 0.0
+         DO n = 1, ngh
+            dq      = d_center(ipass) * EXP(y_gh(n) * sqrt2 * ln_sg)
+            knq     = 2.0 * xlm / dq
+            cunq    = 1.0 + knq * (1.257 + 0.4 * EXP(-1.1 / MAX(knq, 1.0E-6)))
+            scq     = nu * dq / MAX(dconst1 * cunq, 1.0E-30)
+            eff_dif = scq ** (-two3)
+            stq     = dconst3 * pdens * dq * dq
+            eff_imp = (stq / (0.8 + stq)) ** 2
+            eff_int = (0.00116 + 0.0061 * zntt) * dq / 1.414E-7
+            IF (is_coarse) THEN
+               eff_int = MIN(1.0, eff_int)
+               rbcor   = EXP(-2.0 * SQRT(MAX(stq, 0.0)))
+            ELSE
+               rbcor   = 1.0
+            END IF
+            vdplim = MIN(utscale * (eff_dif + eff_imp + eff_int) * rbcor, 0.02)
+            rsurfq = ra + 1.0 / MAX(vdplim, 1.0E-12)
+            sum_v  = sum_v + w_gh(n) / MAX(rsurfq, 1.0E-6)
+         END DO
+         v_mom(ipass) = MAX(0.0, sum_v / sqrtpi)
+      END DO
+
+      vt0 = v_mom(1)
+      vt3 = v_mom(2)
+
+   END SUBROUTINE calc_mode_vturb_gh
 
 !===========================================================================
 
